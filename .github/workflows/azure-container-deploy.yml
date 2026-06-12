@@ -1,0 +1,89 @@
+name: Azure Container Deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  IMAGE_NAME: tym-llm-dotnet
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build and push image
+        run: |
+          set -euo pipefail
+
+          LOGIN_SERVER="${AZURE_CONTAINER_REGISTRY}.azurecr.io"
+          IMAGE_SHA="${LOGIN_SERVER}/${IMAGE_NAME}:${GITHUB_SHA}"
+          IMAGE_LATEST="${LOGIN_SERVER}/${IMAGE_NAME}:latest"
+
+          az acr login --name "${AZURE_CONTAINER_REGISTRY}"
+          docker build -t "${IMAGE_SHA}" -t "${IMAGE_LATEST}" .
+          docker push "${IMAGE_SHA}"
+          docker push "${IMAGE_LATEST}"
+
+          echo "IMAGE_SHA=${IMAGE_SHA}" >> "${GITHUB_ENV}"
+        env:
+          AZURE_CONTAINER_REGISTRY: ${{ vars.AZURE_CONTAINER_REGISTRY }}
+
+      - name: Configure App Service
+        run: |
+          set -euo pipefail
+
+          app_settings=(
+            WEBSITES_PORT=8080
+            WEBSITES_ENABLE_APP_SERVICE_STORAGE=true
+            Tym__MediaRoot=/home/tym-media
+            "ConnectionStrings__TymDb=Data Source=/home/tym.db"
+          )
+
+          if [ -n "${OPENAI_API_KEY:-}" ]; then
+            app_settings+=(OPENAI_API_KEY="${OPENAI_API_KEY}")
+          fi
+
+          if [ -n "${OPENAI_MODEL:-}" ]; then
+            app_settings+=(OPENAI_MODEL="${OPENAI_MODEL}")
+          fi
+
+          if [ -n "${OPENAI_VISION_MODEL:-}" ]; then
+            app_settings+=(OPENAI_VISION_MODEL="${OPENAI_VISION_MODEL}")
+          fi
+
+          az webapp config appsettings set \
+            --resource-group "${AZURE_RESOURCE_GROUP}" \
+            --name "${AZURE_WEBAPP_NAME}" \
+            --settings "${app_settings[@]}"
+
+          az webapp config container set \
+            --resource-group "${AZURE_RESOURCE_GROUP}" \
+            --name "${AZURE_WEBAPP_NAME}" \
+            --container-image-name "${IMAGE_SHA}"
+
+          az webapp restart \
+            --resource-group "${AZURE_RESOURCE_GROUP}" \
+            --name "${AZURE_WEBAPP_NAME}"
+
+          echo "Frontend: https://${AZURE_WEBAPP_NAME}.azurewebsites.net/"
+          echo "Backend health: https://${AZURE_WEBAPP_NAME}.azurewebsites.net/health"
+        env:
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          OPENAI_VISION_MODEL: ${{ vars.OPENAI_VISION_MODEL }}

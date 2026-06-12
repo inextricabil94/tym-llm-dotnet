@@ -23,7 +23,9 @@ type OperationStatus = "idle" | "loading" | "ok" | "error";
 const sampleTimeline =
   "March 1, 2026: The team planned to launch the beta on March 20. March 10, 2026: QA found payment bugs that blocked release testing. March 15, 2026: The beta launch was moved to April 5 because of the payment bugs. April 2, 2026: The payment bugs were fixed. April 4, 2026: The beta was approved for release.";
 
-const defaultApiBase = import.meta.env.VITE_TYM_API_URL ?? "http://localhost:5000";
+const defaultApiBase =
+  import.meta.env.VITE_TYM_API_URL ??
+  (import.meta.env.DEV ? "http://localhost:5000" : window.location.origin);
 
 export function App() {
   const [apiBase, setApiBase] = useState(() => localStorage.getItem("tym.apiBase") ?? defaultApiBase);

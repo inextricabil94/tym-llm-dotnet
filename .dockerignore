@@ -1,0 +1,15 @@
+.git
+.github
+artifacts
+App_Data
+
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/playwright-report
+**/test-results
+
+*.db
+*.db-shm
+*.db-wal
